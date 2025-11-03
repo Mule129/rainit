@@ -71,6 +71,7 @@ def _extract_text_safe(resp) -> str:
 def _is_finish(resp) -> bool:
     if not resp or not getattr(resp, "candidates", None):
         return False
+    print(f"debug resp.candidates: {resp.candidates}")
     return getattr(resp.candidates[0], "finish_reason", None)
 
 
@@ -81,7 +82,7 @@ def call_llm(model: genai.GenerativeModel,
              delay: float = 1.5) -> str:
     """
     - 안전 추출 사용(_extract_text_safe)
-    - MAX_TOKENS 시: 토큰 상향(최대 4096) 후 재시도
+    - MAX_TOKENS 시: 토큰 상향 후 재시도
     - SAFETY 시: 톤/길이 축소 프롬프트로 재시도
     """
     last_err = None
@@ -101,18 +102,20 @@ def call_llm(model: genai.GenerativeModel,
                 safety_settings=cfg.safety_settings,
             )
 
+            status = _is_finish(resp)
+            print(f"degub: {status}")
             text = _extract_text_safe(resp)
             if text:
                 return text
 
             # 종료 이유 핸들링
-            if _is_finish(resp):
+            if status == 2:
                 # 한도 증가(상한 4096) 후 재시도
-                max_tokens = min(4096, int(max_tokens * 1.6))
+                max_tokens = min(8192, int(max_tokens * 1.6))
                 time.sleep(delay)
                 continue
 
-            if _is_finish(resp):
+            if status == 3:
                 # 안전필터에 걸린 경우: 맥락 유지하되 안전/요약 지침 추가
                 safer_prompt = (
                     "다음 요청을 안전 가이드라인을 준수하여 정제·요약해 주세요. "
@@ -396,7 +399,7 @@ if __name__ == "__main__":
         temperature=0.85,  # 안정성 위해 살짝 낮춤
         top_p=0.9,
         top_k=40,
-        max_output_tokens=4096,  # 부족 시 자동 상향(최대 4096)
+        max_output_tokens=4096,  # 부족 시 자동 상향
         safety_settings=None,
     )
     ctx = StoryContext()
